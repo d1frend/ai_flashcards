@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15
+    container_name: ai_cards_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ai_cards
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ai_cards"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio
+    container_name: ai_cards_s3
+    restart: always
+    ports:
+      - "9000:9000" # api
+      - "9001:9001" # веб-админка
+    environment:
+      MINIO_ROOT_USER: admin_s3
+      MINIO_ROOT_PASSWORD: supersecretpassword_s3
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+
+  backend:
+    build: ./backend
+    container_name: ai_cards_backend
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://postgres:password@db:5432/ai_cards
+      - LLM_URL=http://host.docker.internal:11434/api/generate
+      # для S3
+      - AWS_ACCESS_KEY_ID=admin_s3
+      - AWS_SECRET_ACCESS_KEY=supersecretpassword_s3
+      - AWS_REGION=us-east-1
+      - S3_ENDPOINT_URL=http://minio:9000
+      - S3_BUCKET_NAME=flashcards-pdfs
+      - PIXABAY_API_KEY=55321529-8e9b5453d53846d30cda9a12c
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+  frontend:
+    build: ./frontend
+    container_name: ai_cards_frontend
+    restart: always
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+volumes:
+  postgres_data:
+  minio_data:
+
+# ollama:
+#   image: ollama/ollama
+#   container_name: ai_cards_llm
+#   restart: always
+#   ports:
+#     - "11434:11434"
+#   volumes:
+#     - ollama_data:/root/.ollama
